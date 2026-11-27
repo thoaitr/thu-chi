@@ -997,6 +997,12 @@ html{touch-action:manipulation}
 /* ===== v35 · no rubber-band gaps ===== */
 html,body{overscroll-behavior-y:none}
 .sheet{overscroll-behavior:none}
+/* ===== v36 · payment reminders ===== */
+.row2 a{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:13px;border-radius:999px;font-weight:700;background:var(--glass);border:1px solid var(--gborder);box-shadow:inset 0 1px 0 var(--ghi);color:inherit;text-decoration:none}
+.row2 a:not([href]){opacity:.5;pointer-events:none}
+.it.rcw .tx{white-space:normal;overflow:visible}
+.it.rcw .tx b{display:block;line-height:1.3;overflow-wrap:anywhere}
+.it.rcw .tx span{display:block;margin:2px 0 0;line-height:1.35}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms !important;animation-delay:0s !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}}
 </style>
 </head>
@@ -2837,6 +2843,12 @@ function computeAlerts(){
     else if (day > dom && day - dom <= 3) out.push({k:'soon:' + it.id, lv:'info', ic:'🗓️', t:L('Sắp đến hạn: ', 'Coming up: ') + it.name,
       x:money(it.amount, it.cur) + L(' · ngày ', ' · day ') + day + (it.mode === 'auto' ? L(' · sẽ tự ghi', ' · recorded automatically') : '')});
   });
+  (d.recur || []).forEach(function(it){
+    if (!it.on || !(it.pay > 0) || (it.paid || '') >= ymNow) return;
+    var pd = Math.min(it.pay, dim);
+    if (dom >= pd) out.push({k:'pay:' + it.id, lv:'bill', ic:icon(it.cat), t:L('Đóng tiền: ', 'Pay: ') + it.name, x:money(it.amount, it.cur) + L(' · ngày ', ' · day ') + pd,
+      act:[['recPaid', it.id, L('Đã đóng', 'Paid')]], keep:true});
+  });
   var gsA = d.settings.gold || {};
   if (+gsA.day > 0 && dom >= +gsA.day && !monthEntries(y, m).some(function(e){ return isGold(e) && e.amount > 0; }))
     out.push({k:'gold', lv:'info', ic:'🪙', t:L('Chưa ghi mua vàng tháng ', 'No gold purchase recorded for ') + m + '/' + y,
@@ -2865,7 +2877,7 @@ function computeAlerts(){
 function alertsHtml(list){
   if (!list.length) return '';
   return '<div class="alerts">' + list.map(function(a, i){
-    var dk = /^(tot|pace|over|day|gold|jar:|soon:|due:)/.test(a.k);
+    var dk = /^(tot|pace|over|day|gold|jar:|soon:|due:|pay:)/.test(a.k);
     return '<div class="alert lv-' + a.lv + '"' + (dk ? ' data-alk="' + esc(a.k) + '"' : '') + ' style="--i:' + i + '"><div class="al-ic">' + esc(a.ic) + '</div><div class="al-tx"><b>' + esc(a.t) + '</b><span>' + esc(a.x) + '</span>' + (dk && !a.act ? '<em class="al-more">' + L('Xem chi tiết', 'See details') + ' ›</em>' : '')
       + (a.act ? '<div class="al-act">' + a.act.map(function(q, qi){ return '<button class="' + (qi ? '' : 'go') + '" data-al="' + q[0] + '" data-id="' + q[1] + '">' + esc(q[2]) + '</button>'; }).join('') + '</div>' : '')
       + '</div>' + (a.keep ? '' : '<button class="al-x" data-dismiss="' + esc(a.k) + '" aria-label="' + L('Ẩn hôm nay', 'Hide for today') + '">×</button>') + '</div>';
@@ -2980,6 +2992,7 @@ function dismissAlert(k, btn){
 function alertAction(act, id, btn){
   if (act === 'goldNew') { goldForm(false); return; }
   var it = (S.data.recur || []).filter(function(x){ return x.id === id; })[0];
+  if (act === 'recPaid') { busy(btn, apiCall({action:'recurPaid', id:id})).then(function(j){ useData(j.data); toast(L('Đã đóng ', 'Paid ') + (it ? it.name : '')); }).catch(function(){}); return; }
   busy(btn, apiCall({action:act === 'recPost' ? 'recurPost' : 'recurSkip', id:id})).then(function(j){
     useData(j.data); toast(act === 'recPost' ? L('Đã ghi ', 'Recorded ') + (it ? it.name : '') : L('Đã bỏ qua tháng này', 'Skipped for this month'));
   }).catch(function(){});
@@ -3134,20 +3147,37 @@ function renderRecur(){
   if (!list.length) h += '<div class="card"><p class="note" style="margin:0">' + L('Thêm các khoản lặp lại mỗi tháng như tiền nhà, internet, bảo hiểm, biếu bố mẹ. App sẽ tự ghi vào sổ hoặc nhắc bạn khi đến ngày.', 'Add things that repeat every month: rent, internet, insurance… The app records them or reminds you on the day.') + '</p></div>';
   else h += '<div class="glist">' + list.map(function(it){
     var st = recStatus(it);
-    return '<button class="it" data-rec="' + it.id + '">' + tile(it.cat) + '<div class="tx"><b>' + esc(it.name) + '</b><span>' + L('Ngày ', 'Day ') + it.day + ' · ' + (it.mode === 'auto' ? L('Tự ghi', 'Auto') : L('Nhắc', 'Remind')) + '</span></div>'
+    return '<button class="it rcw" data-rec="' + it.id + '">' + tile(it.cat) + '<div class="tx"><b>' + esc(it.name) + '</b><span>' + L('Ngày ', 'Day ') + it.day + ' · ' + (it.mode === 'auto' ? L('Tự ghi', 'Auto') : L('Nhắc', 'Remind')) + (it.pay ? ' · 🔔 ' + L('ngày ', 'day ') + it.pay : '') + '</span></div>'
       + '<div class="am num ' + (cinfo(it.cat).type === 'Thu' ? 'c-thu' : cinfo(it.cat).type === 'Tiết kiệm' ? 'c-quy' : 'c-chi') + '">' + money(it.amount, it.cur) + '<small class="rs rs-' + st[0] + '">' + esc(st[1]) + '</small></div><span class="chev">›</span></button>';
   }).join('') + '</div>';
+  if (list.some(function(it){ return it.on && it.pay > 0; })) h += '<div class="row2"><a id="icsLink" target="_blank" rel="noopener">📅 ' + L('Thêm nhắc vào Lịch', 'Add reminders to Calendar') + '</a></div>';
   h += '<button class="primary" data-ract="new">＋ ' + L('Thêm khoản định kỳ', 'Add recurring item') + '</button>';
   $('budBody').innerHTML = h;
+  icsLinkFill();
+}
+var ICS_URL = '';
+function icsLinkFill(){
+  var a = $('icsLink'); if (!a) return;
+  if (ICS_URL) { a.href = ICS_URL; return; }
+  if (typeof CONN === 'undefined' || !CONN || !window.crypto || !crypto.subtle || !window.TextEncoder) return;
+  var enc = new TextEncoder();
+  crypto.subtle.importKey('raw', enc.encode(CONN.key), {name:'HMAC', hash:'SHA-256'}, false, ['sign'])
+    .then(function(k){ return crypto.subtle.sign('HMAC', k, enc.encode('thu-chi-ics')); })
+    .then(function(sig){
+      var b = '', u = new Uint8Array(sig); for (var i = 0; i < u.length; i++) b += String.fromCharCode(u[i]);
+      ICS_URL = CONN.url + (CONN.url.indexOf('?') < 0 ? '?' : '&') + 'ics=' + btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 32);
+      var a2 = $('icsLink'); if (a2) a2.href = ICS_URL;
+    }).catch(function(){});
 }
 function recForm(it){
   var t = S.data.settings.today, dom = +t.slice(8, 10);
-  it = it || {id:0, name:'', cat:'', amount:0, cur:S.disp, day:dom, how:'', mode:'auto', on:true};
+  it = it || {id:0, name:'', cat:'', amount:0, cur:S.disp, day:dom, how:'', mode:'auto', on:true, pay:0};
   var by = {}; S.data.cats.forEach(function(c){ (by[c.type] = by[c.type] || []).push(c); });
   var opts = [['Chi', L('Chi tiêu', 'Spending')], ['Thu', L('Thu nhập', 'Income')], ['Tiết kiệm', L('Tiết kiệm', 'Savings')]].map(function(g){
     return by[g[0]] ? '<optgroup label="' + g[1] + '">' + by[g[0]].map(function(c){ return '<option value="' + esc(c.name) + '"' + (c.name === it.cat ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</optgroup>' : '';
   }).join('');
   var days = ''; for (var i = 1; i <= 31; i++) days += '<option value="' + i + '"' + (i === it.day ? ' selected' : '') + '>' + i + '</option>';
+  var pays = '<option value="0">' + L('Không nhắc', 'Off') + '</option>'; for (var j = 1; j <= 31; j++) pays += '<option value="' + j + '"' + (j === (it.pay || 0) ? ' selected' : '') + '>' + L('Ngày ', 'Day ') + j + ' · 7:00</option>';
   var h = '<h2 class="sh-title">' + (it.id ? L('Sửa khoản định kỳ', 'Edit recurring item') : L('Khoản định kỳ mới', 'New recurring item')) + '</h2>'
     + fld(L('Tên khoản', 'Name'), '<input class="f" id="rName" maxlength="80" autocomplete="off" value="' + esc(it.name) + '" placeholder="' + L('Ví dụ: Tiền nhà', 'e.g. Rent') + '">')
     + fld(L('Danh mục', 'Category'), '<select class="f" id="rCat">' + opts + '</select>')
@@ -3155,6 +3185,7 @@ function recForm(it){
     + fld(L('Ngày trong tháng', 'Day of the month'), '<select class="f" id="rDay">' + days + '</select><small>' + L('Tháng ít ngày hơn sẽ dùng ngày cuối tháng.', 'Shorter months use their last day.') + '</small>')
     + fld(L('Hình thức', 'Payment method'), '<select class="f" id="rHow"><option value="">—</option>' + HOWS.map(function(x){ return '<option value="' + esc(x) + '"' + (x === it.how ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>')
     + fld(L('Cách ghi', 'How to record'), '<div class="seg" id="rMode" style="margin:0"><button data-rm="auto">' + L('Tự ghi vào sổ', 'Record automatically') + '</button><button data-rm="remind">' + L('Nhắc tôi', 'Remind me') + '</button></div>')
+    + fld(L('Nhắc đóng tiền', 'Payment reminder'), '<select class="f" id="rPay">' + pays + '</select>')
     + '<label class="tgl"><input type="checkbox" id="rOn"' + (it.on ? ' checked' : '') + '><i></i><span>' + L('Đang bật', 'Active') + '</span></label>'
     + (it.id ? '' : '<label class="tgl" id="rNowWrap"' + (it.day > dom ? ' hidden' : '') + '><input type="checkbox" id="rNow"><i></i><span>' + L('Ghi luôn cho tháng này', 'Also record it for this month') + '</span></label>')
     + '<button class="primary" data-ract="save" data-id="' + it.id + '">' + L('Lưu', 'Save') + '</button>'
@@ -3166,7 +3197,7 @@ function recAction(act, id, btn){
   if (act === 'save') {
     var cr = document.querySelector('#rCur .on'), cur = cr ? cr.dataset.cc : 'S$', md = document.querySelector('#rMode .on');
     var item = {id:id || 0, name:$('rName').value.trim(), cat:$('rCat').value, amount:parseAmount($('rAmt').value, cur), cur:cur, day:+$('rDay').value,
-      how:$('rHow').value, mode:md ? md.dataset.rm : 'auto', on:$('rOn').checked};
+      how:$('rHow').value, mode:md ? md.dataset.rm : 'auto', on:$('rOn').checked, pay:+$('rPay').value || 0};
     if (!item.name) { shake($('rName')); $('rName').focus(); return; }
     if (!(item.amount > 0)) { shake($('rAmt')); $('rAmt').focus(); return; }
     var now = $('rNow') && $('rNow').checked && !$('rNowWrap').hidden;
